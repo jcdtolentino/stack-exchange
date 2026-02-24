@@ -63,6 +63,7 @@ class SearchViewModelTest {
         return object : StackExchangeApiService {
             override suspend fun searchUsers(
                 name: String?,
+                page: Int,
                 site: String,
                 sort: String,
                 order: String,
@@ -108,6 +109,7 @@ class SearchViewModelTest {
         val failingApi = object : StackExchangeApiService {
             override suspend fun searchUsers(
                 name: String?,
+                page: Int,
                 site: String,
                 sort: String,
                 order: String,
@@ -121,5 +123,75 @@ class SearchViewModelTest {
         val state = viewModel.state.value
         assertFalse(state.isLoading)
         assertEquals("Network error", state.error)
+    }
+
+    @Test
+    fun `load more appends users and increments page`() = runTest {
+        val page2Users = listOf(
+            User(
+                userId = 3,
+                displayName = "Bob Wilson",
+                reputation = 500,
+                profileImage = null,
+                location = "Paris",
+                creationDate = 3_000_000L,
+                link = null
+            )
+        )
+
+        var requestedPage = 1
+        val pagedApi = object : StackExchangeApiService {
+            override suspend fun searchUsers(
+                name: String?,
+                page: Int,
+                site: String,
+                sort: String,
+                order: String,
+                pageSize: Int
+            ): Response<UserResponse> {
+                requestedPage = page
+                return if (page == 1) {
+                    Response.success(
+                        UserResponse(items = fakeUsers, hasMore = true, quotaMax = 300, quotaRemaining = 299)
+                    )
+                } else {
+                    Response.success(
+                        UserResponse(items = page2Users, hasMore = false, quotaMax = 300, quotaRemaining = 298)
+                    )
+                }
+            }
+        }
+
+        val viewModel = SearchViewModel(UserRepository(pagedApi))
+
+        // Initial load should have hasMore = true
+        assertTrue(viewModel.state.value.hasMore)
+        assertEquals(1, viewModel.state.value.currentPage)
+
+        // Trigger load more
+        viewModel.handleIntent(SearchIntent.LoadMore)
+
+        val state = viewModel.state.value
+        assertEquals(fakeUsers + page2Users, state.users)
+        assertEquals(2, state.currentPage)
+        assertFalse(state.hasMore)
+        assertFalse(state.isLoadingMore)
+        assertEquals(2, requestedPage)
+    }
+
+    @Test
+    fun `load more does nothing when hasMore is false`() = runTest {
+        val api = createFakeApi(
+            Response.success(
+                UserResponse(items = fakeUsers, hasMore = false, quotaMax = 300, quotaRemaining = 299)
+            )
+        )
+        val viewModel = SearchViewModel(UserRepository(api))
+
+        viewModel.handleIntent(SearchIntent.LoadMore)
+
+        // Should still be on page 1 with original users
+        assertEquals(1, viewModel.state.value.currentPage)
+        assertEquals(fakeUsers, viewModel.state.value.users)
     }
 }

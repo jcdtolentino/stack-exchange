@@ -10,6 +10,7 @@ interface StackExchangeApiService {
     @GET("2.3/users")
     suspend fun searchUsers(
         @Query("inname") name: String? = null,
+        @Query("page") page: Int = 1,
         @Query("site") site: String = "stackoverflow",
         @Query("sort") sort: String = "name",
         @Query("order") order: String = "asc",
